@@ -42,6 +42,9 @@ ENT.SoundTbl_Pain = nil
 ENT.EntitiesToNoCollide = {
 	"player",
 	"npc_vj_horde_spectre",
+	"npc_vj_horde_shadow_hulk",
+	"npc_vj_horde_shadow_weeper",
+	"npc_vj_horde_phantasm",
 	"npc_vj_horde_antlion",
 	"npc_vj_horde_smg_turret",
 	"npc_vj_horde_shotgun_turret",
@@ -70,6 +73,8 @@ ENT.HasAllies = true
 
 ENT.VJFriendly = false
 ENT.Abyssal_Roar = false
+
+ENT.SummonCost = 60 -- Summon cost for post-death mind regain
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:Shockwave(delay)
 	if self.Horde_Stunned then return end
@@ -133,6 +138,21 @@ function ENT:CustomOnInitialize()
 	self:SetHealth(self.StartHealth)
 	self:AddRelationship("npc_manhack D_LI 99")
     --self:EmitSound("horde/lesion/lesion_roar.ogg", 1500, 80, 1, CHAN_STATIC)
+end
+
+function ENT:OnRemove()
+	if self.properties.eldritch_protection then
+		local ply = self:GetNWEntity("HordeOwner")
+
+		if ply:IsPlayer() then
+			local mindAmount = self.SummonCost * 0.5 + 5 * self.properties.level
+			ply:Horde_SetMind( math.min( ply:Horde_GetMaxMind(), mindAmount + ply:Horde_GetMind()))
+
+			sound.Play("items/battery_pickup.wav", ply:GetPos())
+		end
+	end
+
+	self.BaseClass.OnRemove(self)
 end
 
 function ENT:DoEntityRelationshipCheck()

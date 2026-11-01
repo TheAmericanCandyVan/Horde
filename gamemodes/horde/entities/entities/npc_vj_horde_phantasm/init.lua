@@ -6,7 +6,7 @@ include('shared.lua')
 	without the prior written consent of the author, unless otherwise indicated for stand-alone materials.
 -----------------------------------------------*/
 ENT.Model = {"models/zombie/classic.mdl"} -- The game will pick a random model from the table when the SNPC is spawned | Add as many as you want
-ENT.StartHealth = 200
+ENT.StartHealth = 30
 ENT.HullType = HULL_HUMAN
 ---------------------------------------------------------------------------------------------------------------------------------------------
 ENT.VJ_NPC_Class = {"CLASS_PLAYER_ALLY", "CLASS_COMBINE"} -- NPCs with the same class with be allied to each other
@@ -19,7 +19,7 @@ ENT.MeleeAttackDistance = 35 -- How close does it have to be until it attacks?
 ENT.MeleeAttackDamageDistance = 95 -- How far does the damage go?
 ENT.TimeUntilMeleeAttackDamage = 0.8 -- This counted in seconds | This calculates the time until it hits something
 ENT.MeleeAttackDamage = 30
-ENT.MeleeAttackDamageType = DMG_SLASH
+ENT.MeleeAttackDamageType = DMG_REMOVENORAGDOLL
 ENT.MeleeAttackBleedEnemy = false -- Should the player bleed when attacked by melee
 ENT.HasLeapAttack = false -- Should the SNPC have a leap attack?
 ENT.FootStepTimeRun = 0.4 -- Next foot step sound when it is running
@@ -43,6 +43,10 @@ ENT.SoundTbl_Pain = nil
 ENT.EntitiesToNoCollide = {
 	"player",
 	"npc_vj_horde_spectre",
+	"npc_vj_horde_phantasm",
+	"npc_vj_horde_shadow_hulk",
+	"npc_vj_horde_shadow_weeper",
+	"npc_vj_horde_antlion",
 	"npc_vj_horde_antlion",
 	"npc_vj_horde_smg_turret",
 	"npc_vj_horde_shotgun_turret",
@@ -61,8 +65,20 @@ ENT.HasDeathRagdoll = false
 ENT.HasGibOnDeath = true
 ENT.HasAllies = true
 
+ENT.Horde_Immune_Status = {
+	[HORDE.Status_Bleeding] = true,
+	[HORDE.Status_Frostbite] = true,
+	[HORDE.Status_Ignite] = false,
+	[HORDE.Status_Break] = true,
+	[HORDE.Status_Necrosis] = true,
+	[HORDE.Status_Hemorrhage] = true,
+}
+ENT.Immune_AcidPoisonRadiation = true
+
 ENT.VJFriendly = false
 ENT.Abyssal_Roar = false
+
+ENT.SummonCost = 30 -- Summon cost for post-death mind regain
 ---------------------------------------------------------------------------------------------------------------------------------------------
 function ENT:Shockwave(delay)
 	if self.Horde_Stunned then return end
@@ -71,7 +87,7 @@ function ENT:Shockwave(delay)
 		local dmg = DamageInfo()
 		dmg:SetAttacker(self)
 		dmg:SetInflictor(self)
-		dmg:SetDamageType(DMG_GENERIC)
+		dmg:SetDamageType(DMG_REMOVENORAGDOLL)
 		dmg:SetDamage(self.MeleeAttackDamage / 2)
 
 		for _, ent in pairs(ents.FindInSphere(self:GetPos(), 250)) do
@@ -122,7 +138,7 @@ function ENT:CustomOnInitialize()
 	util.Effect("abyssal_roar", e, true, true)
 	self:SetRenderMode(RENDERMODE_TRANSCOLOR)
 	self:SetColor(Color(120, 230, 230, 200))
-	self.MeleeAttackDamage = self.MeleeAttackDamage + 6 * self.properties.level
+	self.MeleeAttackDamage = 2.75 * (self.MeleeAttackDamage + 6 * self.properties.level)
 	self:SetHealth(200)
 	self:AddRelationship("npc_turret_floor D_LI 99")
 	self:AddRelationship("npc_vj_horde_combat_bot D_LI 99")
@@ -133,31 +149,38 @@ function ENT:CustomOnInitialize()
 	--self:EmitSound("horde/lesion/lesion_roar.ogg", 1500, 80, 1, CHAN_STATIC)
 end
 
-function ENT:CustomOnDeath_BeforeCorpseSpawned(dmginfo, hitgroup)
-    local e = EffectData()
-        e:SetOrigin(self:GetPos())
-    --util.Effect("exploder_explosion", e, true, true)
+function ENT:OnRemove()
+	if self.properties.eldritch_protection then
+		local ply = self:GetNWEntity("HordeOwner")
+
+		if ply:IsPlayer() then
+			local mindAmount = self.SummonCost * 0.5 + 5 * self.properties.level
+			ply:Horde_SetMind( math.min( ply:Horde_GetMaxMind(), mindAmount + ply:Horde_GetMind()))
+
+			sound.Play("items/battery_pickup.wav", ply:GetPos())
+		end
+	end
 
     local dmg = DamageInfo()
     dmg:SetInflictor(self)
     dmg:SetAttacker(self)
     dmg:SetDamageType(DMG_REMOVENORAGDOLL)
-    dmg:SetDamage(50)
+    dmg:SetDamage(50 * (self.properties.level + 1))
     util.BlastDamageInfo(dmg, self:GetPos(), 200)
-	
+
 	for _, ent in pairs(ents.FindInSphere(self:GetPos(), 200)) do
-			if HORDE:IsEnemy(ent) and not HORDE:IsPlayerOrMinion(ent) then
-				ent:Horde_AddDebuffBuildup(HORDE.Status_Frostbite, 10, self)
-			end
+		if HORDE:IsEnemy(ent) and not HORDE:IsPlayerOrMinion(ent) then
+			ent:Horde_AddDebuffBuildup(HORDE.Status_Frostbite, 10, self)
 		end
+	end
 	
 	local e = EffectData()
-			e:SetOrigin(self:GetPos())
-			e:SetNormal(Vector(0,0,1))
-			e:SetScale(1)
+		e:SetOrigin(self:GetPos())
+		e:SetNormal(Vector(0,0,1))
+		e:SetScale(0.8)
 	util.Effect("weeper_blast", e, true, true)
 
-   -- sound.Play("vj_acid/acid_splat.wav", self:GetPos())
+	self.BaseClass.OnRemove(self)
 end
 
 function ENT:DoEntityRelationshipCheck()
